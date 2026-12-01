@@ -63,6 +63,7 @@
   },
   "resolutions": {
     "uuid@^9.0.0": "^14.0.0",
+    "tar@^7.5.7": "^8.0.0",
     "@octokit/plugin-paginate-rest@^6.1.2": "^16.0.0",
     "@octokit/request@^6.0.0": "^10.0.0",
     "@octokit/request@^7.0.0": "^10.0.0",
