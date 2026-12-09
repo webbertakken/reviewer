@@ -9,13 +9,12 @@ export class Gpt {
   private options: SendMessageOptions = {}
 
   constructor(config: Config['gpt'], isMock = false) {
-    const { apiKey, model, debug } = config
+    const { apiKey, model } = config
 
     this.isMock = isMock
 
     this.client = new ChatGPTAPI({
       apiKey,
-      debug,
       completionParams: { model },
       fetch: createModelProviderFetch({ model, baseFetch: createFetchWithUpstreamRetry() }),
     })
@@ -23,7 +22,7 @@ export class Gpt {
 
   async ask(prompt: string): Promise<ChatMessage> {
     if (this.isMock) {
-      console.log(`Using mock GPT ask:\n${prompt}\n`)
+      console.log(`Using mock GPT for a ${prompt.length}-character prompt`)
       return {
         text: 'This is a mock response',
         id: 'mock-id',

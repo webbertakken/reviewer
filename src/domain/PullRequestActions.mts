@@ -59,14 +59,18 @@ export const createPullRequestActions = (
       console.log(changedFiles.length + ` files were updated in ${repository}#${number}`)
 
       // Get input from GPT
-      if (verbose) console.log('Asking GPT to help review the PR...')
       const diff = changedFiles
         .map((file) => `# File: ${file.filename}\n# Changes:\n${file.patch}`)
         .join('\n\n')
         .slice(0, 1000)
       const prompt = `Answer in a maximum of 3 short sentences: What are the most important things (if any) that can be improved in the following code-diff: ${diff}`
 
-      if (verbose) console.log(`-------------\n\nGPT prompt:\n${prompt}\n\n-------------`)
+      const { model } = config.gpt
+      if (verbose) {
+        console.log(
+          `Asking ${model} to review ${changedFiles.length} files (${prompt.length} characters)`,
+        )
+      }
 
       let gptAnswer: string
       try {
@@ -78,7 +82,7 @@ export const createPullRequestActions = (
       }
 
       if (!gptAnswer) throw Error('GPT did not return any answer.')
-      if (verbose) console.log(`GPT answered:\n${gptAnswer}`)
+      if (verbose) console.log(`${model} answered with ${gptAnswer.length} characters`)
 
       suggestions.code.push(gptAnswer)
       return { ok: true }
