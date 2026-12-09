@@ -3,11 +3,12 @@ import { createController } from './Controller.mjs'
 import type { EmitterWebhookEvent } from '@octokit/webhooks'
 import { createConfig } from '../config/config.mjs'
 import { Env } from '../config/env.mjs'
+import { ModelProviderError } from '../services/ModelProvider.mjs'
 
 // Methods must be hoisted to reference them in `vi.mock`
 const prActionMethods = vi.hoisted(() => ({
   reviewTitleAndDescription: vi.fn(),
-  reviewCodeChanges: vi.fn(),
+  reviewCodeChanges: vi.fn().mockResolvedValue({ ok: true }),
   placeOrUpdateComment: vi.fn(),
 }))
 
@@ -38,6 +39,25 @@ describe('createController', () => {
 
     it('calls placeOrUpdateComment', async () => {
       await controller.onSynchronise(event)
+      expect(prActionMethods.placeOrUpdateComment).toHaveBeenCalledTimes(1)
+    })
+
+    it('comments before raising a model provider failure', async () => {
+      // Arrange
+      const failure = new ModelProviderError({
+        status: 429,
+        model: 'gpt-4o-mini',
+        type: 'insufficient_quota',
+        code: 'insufficient_quota',
+        requestId: null,
+      })
+      prActionMethods.reviewCodeChanges.mockResolvedValueOnce({ ok: false, error: failure })
+
+      // Act
+      const outcome = controller.onSynchronise(event)
+
+      // Assert
+      await expect(outcome).rejects.toBe(failure)
       expect(prActionMethods.placeOrUpdateComment).toHaveBeenCalledTimes(1)
     })
   })

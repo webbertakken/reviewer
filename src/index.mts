@@ -12,6 +12,11 @@ import {
   isTransientUpstreamError,
   unwrapWebhookErrors,
 } from './services/GitHub.mjs'
+import { ModelProviderError } from './services/ModelProvider.mjs'
+
+/** A failure that knows what a report and a log line may keep of it. */
+const isDescribedFailure = (error: unknown): error is GitHubRequestError | ModelProviderError =>
+  error instanceof GitHubRequestError || error instanceof ModelProviderError
 
 export default {
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
@@ -20,11 +25,10 @@ export default {
     const sentry = initSentry(config.sentry, request, context)
     const { verbose, veryVerbose } = config.app
     const report = (error: unknown) =>
-      error instanceof GitHubRequestError
+      isDescribedFailure(error)
         ? sentry.captureException(error, { captureContext: error.sentryContext })
         : sentry.captureException(error)
-    const loggable = (error: unknown) =>
-      error instanceof GitHubRequestError ? error.logLine : error
+    const loggable = (error: unknown) => (isDescribedFailure(error) ? error.logLine : error)
 
     try {
       // Show that service is healthy. Don't serve anything other than post
