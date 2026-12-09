@@ -3,12 +3,16 @@ import type { EmitterWebhookEvent } from '@octokit/webhooks'
 import { dedent } from 'ts-dedent'
 import { Config } from '../config/config.mjs'
 import { Gpt } from '../services/Gpt.mjs'
+import { ModelProviderError } from '../services/ModelProvider.mjs'
 import { WebhookEvent } from './WebhookEvent.mjs'
 
 type Suggestions = {
   description: string
   code: string[]
+  codeReviewUnavailable: boolean
 }
+
+export type CodeReviewOutcome = { ok: true } | { ok: false; error: ModelProviderError }
 
 export const createPullRequestActions = (
   event: EmitterWebhookEvent<'pull_request'>,
@@ -29,6 +33,7 @@ export const createPullRequestActions = (
   const suggestions: Suggestions = {
     description: '',
     code: [],
+    codeReviewUnavailable: false,
   }
 
   return {
@@ -45,7 +50,7 @@ export const createPullRequestActions = (
       console.log('reviewTitleAndDescription')
     },
 
-    async reviewCodeChanges() {
+    async reviewCodeChanges(): Promise<CodeReviewOutcome> {
       if (verbose) console.log('reviewCodeChanges')
 
       // Gather information about the PR
@@ -63,13 +68,20 @@ export const createPullRequestActions = (
 
       if (verbose) console.log(`-------------\n\nGPT prompt:\n${prompt}\n\n-------------`)
 
-      const chatMessage = await gpt.ask(prompt)
-      const gptAnswer = chatMessage.text
+      let gptAnswer: string
+      try {
+        gptAnswer = (await gpt.ask(prompt)).text
+      } catch (error) {
+        if (!(error instanceof ModelProviderError)) throw error
+        suggestions.codeReviewUnavailable = true
+        return { ok: false, error }
+      }
 
       if (!gptAnswer) throw Error('GPT did not return any answer.')
       if (verbose) console.log(`GPT answered:\n${gptAnswer}`)
 
       suggestions.code.push(gptAnswer)
+      return { ok: true }
     },
 
     async placeOrUpdateComment() {
@@ -80,6 +92,10 @@ export const createPullRequestActions = (
       if (suggestions.code.length >= 1) {
         const mostImportantComments = suggestions.code.slice(0, 3)
         feedback.push(mostImportantComments.join('\n'))
+      }
+
+      if (suggestions.codeReviewUnavailable) {
+        feedback.push('<p>The code changes could not be reviewed this time.</p>')
       }
 
       if (suggestions.description) {

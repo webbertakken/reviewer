@@ -388,6 +388,119 @@ describe('Worker', () => {
       )
     })
 
+    it('comments and reports once when the model provider quota is exhausted', async () => {
+      // Arrange
+      const captureException = vi.fn()
+      vi.spyOn(initSentryModule, 'initSentry').mockReturnValue({
+        captureException,
+        captureMessage: vi.fn(),
+      } as never)
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const secretPatch = '+const reviewedSecretLine = 1'
+      let providerRequests = 0
+      const comments: string[] = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        if (url.endsWith('/access_tokens')) {
+          return new Response(
+            JSON.stringify({ token: 'ghs_test', expires_at: '2099-01-01T00:00:00Z' }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (url.endsWith('/pulls/9/files')) {
+          return new Response(JSON.stringify([{ filename: 'src/index.mts', patch: secretPatch }]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.endsWith('/chat/completions')) {
+          providerRequests++
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'No credits remain.',
+                type: 'insufficient_quota',
+                param: null,
+                code: 'insufficient_quota',
+              },
+            }),
+            {
+              status: 429,
+              headers: { 'content-type': 'application/json', 'x-request-id': 'req_quota' },
+            },
+          )
+        }
+        if (url.endsWith('/issues/9/comments') && init?.method === 'GET') {
+          return new Response('[]', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.endsWith('/issues/9/comments') && init?.method === 'POST') {
+          comments.push(JSON.parse(String(init.body)).body)
+          return new Response(JSON.stringify({ id: 1 }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        throw new Error(`Unexpected request to ${url}`)
+      })
+      const waitUntilPromises: Promise<unknown>[] = []
+      const ctx: ExecutionContext = {
+        waitUntil: (promise: Promise<unknown>) => {
+          waitUntilPromises.push(promise)
+        },
+        passThroughOnException: vi.fn(),
+        props: {},
+      }
+      const req = createSignedWebhookRequest({
+        action: 'opened',
+        installation: { id: 1337 },
+        pull_request: { number: 9, title: 'Add support for configurable model', body: '' },
+        repository: { name: 'reviewer', owner: { login: 'webbertakken' } },
+      })
+
+      // Act
+      const response = await workerHandler.fetch(
+        req,
+        { ...createTestEnv(), MOCK_GPT: 'false' },
+        ctx,
+      )
+      await Promise.all(waitUntilPromises)
+
+      // Assert
+      expect(response.status).toBe(200)
+      expect(providerRequests).toBe(1)
+      expect(comments).toHaveLength(1)
+      expect(comments[0]).toContain('The code changes could not be reviewed this time.')
+      expect(comments[0]).toContain('The description could be more helpful.')
+      expect(comments[0]).not.toContain('Everything looks good!')
+      expect(captureException).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          name: 'ModelProviderError',
+          message: 'gpt-4o-mini answered 429 insufficient_quota/insufficient_quota',
+        }),
+        {
+          captureContext: {
+            tags: {
+              'model.name': 'gpt-4o-mini',
+              'model.status': '429',
+              'model.errorType': 'insufficient_quota',
+            },
+            extra: { 'model.errorCode': 'insufficient_quota', 'model.requestId': 'req_quota' },
+            fingerprint: ['model-provider', '429', 'insufficient_quota'],
+          },
+        },
+      )
+      expect(error).toHaveBeenCalledWith(
+        'Error while processing event.',
+        'gpt-4o-mini answered 429 insufficient_quota/insufficient_quota (request req_quota)',
+      )
+      const reported = JSON.stringify([captureException.mock.calls, error.mock.calls])
+      expect(reported).not.toContain('reviewedSecretLine')
+      expect(reported).not.toContain('test-openai-key')
+    })
+
     it('reports a failed GitHub request with its method, route and status', async () => {
       // Arrange
       const captureException = vi.fn()

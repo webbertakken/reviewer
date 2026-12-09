@@ -1,6 +1,7 @@
 import { ChatGPTAPI, ChatMessage, SendMessageOptions } from 'chatgpt'
 import { Config } from '../config/config.mjs'
 import { createFetchWithUpstreamRetry } from './GitHub.mjs'
+import { createModelProviderFetch } from './ModelProvider.mjs'
 
 export class Gpt {
   private readonly client: ChatGPTAPI
@@ -16,7 +17,7 @@ export class Gpt {
       apiKey,
       debug,
       completionParams: { model },
-      fetch: createFetchWithUpstreamRetry(),
+      fetch: createModelProviderFetch({ model, baseFetch: createFetchWithUpstreamRetry() }),
     })
   }
 
