@@ -69,7 +69,6 @@ describe('Worker', () => {
       MODE: 'development',
       MOCK_GPT: 'true',
       APP_VERBOSE: 'false',
-      GPT_DEBUG: 'false',
       OPENAI_API_KEY: 'test-openai-key',
       GH_APP_CLIENT_SECRET: 'test-client-secret',
       GH_APP_SECRET_TOKEN: webhookSecret,
@@ -656,6 +655,95 @@ describe('Worker', () => {
       // Assert
       expect(log).toHaveBeenCalledWith('pull_request (test-ray-id)')
       expect(JSON.stringify(log.mock.calls)).not.toContain('payload-only text')
+    })
+
+    describe('review content in logs', () => {
+      const patch = '+const contentOnlyMarker = 1'
+      const answer = 'Answer-only remark about the change.'
+
+      const spyOnConsole = () =>
+        (['log', 'info', 'debug', 'warn', 'error'] as const).map((method) =>
+          vi.spyOn(console, method).mockImplementation(() => {}),
+        )
+
+      const stubGitHubAndProvider = () =>
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+          const url = typeof input === 'string' ? input : input.toString()
+          const json = (body: unknown, status = 200) =>
+            new Response(JSON.stringify(body), {
+              status,
+              headers: { 'content-type': 'application/json' },
+            })
+          if (url.endsWith('/access_tokens')) {
+            return json({ token: 'ghs_test', expires_at: '2099-01-01T00:00:00Z' }, 201)
+          }
+          if (url.endsWith('/pulls/9/files')) return json([{ filename: 'src/a.mts', patch }])
+          if (url.endsWith('/chat/completions')) {
+            return json({
+              id: 'chatcmpl-1',
+              choices: [{ message: { role: 'assistant', content: answer } }],
+              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            })
+          }
+          if (url.endsWith('/issues/9/comments') && init?.method === 'GET') return json([])
+          if (url.endsWith('/issues/9/comments')) return json({ id: 1 }, 201)
+          throw new Error(`Unexpected request to ${url}`)
+        })
+
+      const reviewOpenedPullRequest = async (env: Env) => {
+        const waitUntilPromises: Promise<unknown>[] = []
+        const ctx: ExecutionContext = {
+          waitUntil: (promise: Promise<unknown>) => {
+            waitUntilPromises.push(promise)
+          },
+          passThroughOnException: vi.fn(),
+          props: {},
+        }
+        const req = createSignedWebhookRequest({
+          action: 'opened',
+          installation: { id: 1337 },
+          pull_request: { number: 9, title: 'Add support for configurable model', body: '' },
+          repository: { name: 'reviewer', owner: { login: 'webbertakken' } },
+        })
+        await workerHandler.fetch(req, env, ctx)
+        await Promise.all(waitUntilPromises)
+      }
+
+      it('logs sizes, never the prompt, diff or answer, with the provider in verbose mode', async () => {
+        // Arrange
+        const consoleSpies = spyOnConsole()
+        stubGitHubAndProvider()
+        const env = {
+          ...createTestEnv(),
+          MOCK_GPT: 'false',
+          APP_VERBOSE: 'true',
+          GPT_DEBUG: 'true',
+        }
+
+        // Act
+        await reviewOpenedPullRequest(env as Env)
+
+        // Assert
+        const logged = JSON.stringify(consoleSpies.map((spy) => spy.mock.calls))
+        expect(logged).not.toContain('contentOnlyMarker')
+        expect(logged).not.toContain('Answer-only remark')
+        expect(logged).toContain('Asking gpt-4o-mini to review 1 files')
+        expect(logged).toContain(`gpt-4o-mini answered with ${answer.length} characters`)
+      })
+
+      it('logs no prompt content with the mock model', async () => {
+        // Arrange
+        const consoleSpies = spyOnConsole()
+        stubGitHubAndProvider()
+
+        // Act
+        await reviewOpenedPullRequest({ ...createTestEnv(), APP_VERBOSE: 'true' })
+
+        // Assert
+        expect(JSON.stringify(consoleSpies.map((spy) => spy.mock.calls))).not.toContain(
+          'contentOnlyMarker',
+        )
+      })
     })
 
     it('keeps the connection failure when GitHub sends no response', async () => {

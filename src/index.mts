@@ -23,7 +23,7 @@ export default {
     // Config
     const config: Config = createConfig(env)
     const sentry = initSentry(config.sentry, request, context)
-    const { verbose, veryVerbose } = config.app
+    const { verbose } = config.app
     const report = (error: unknown) =>
       isDescribedFailure(error)
         ? sentry.captureException(error, { captureContext: error.sentryContext })
@@ -44,12 +44,6 @@ export default {
       // Get request info
       const requestBody = await request.text()
       if (!requestBody) return new Response('Invalid request body', { status: 400 })
-
-      // Log request (veryVerbose only)
-      if (veryVerbose) {
-        const requestHeaders = Object.fromEntries(request.headers)
-        console.log('Request:', JSON.stringify(requestHeaders, null, 2), requestBody)
-      }
 
       let requestPayload: Parameters<typeof WebhookEvent.create>[2]
       try {

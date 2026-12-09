@@ -5,7 +5,6 @@ MODE="development"
 # Settings
 MOCK_GPT=true
 APP_VERBOSE=false
-GPT_DEBUG=false
 
 # OpenAI
 OPENAI_API_KEY="OpenAI API Key"

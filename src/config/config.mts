@@ -14,7 +14,6 @@ export const createConfig = (env: Env) => {
     app: {
       port: 3000,
       verbose: env.APP_VERBOSE === 'true',
-      veryVerbose: false,
       mockGpt: env.MOCK_GPT === 'true',
     },
     gitHub: {
@@ -44,7 +43,6 @@ export const createConfig = (env: Env) => {
     gpt: {
       apiKey: env.OPENAI_API_KEY || '',
       model: env.GPT_MODEL || 'gpt-4o-mini',
-      debug: env.GPT_DEBUG === 'true',
     },
     sentry: {
       enabled: env.MODE === 'production',
