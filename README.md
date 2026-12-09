@@ -15,6 +15,11 @@
 
 <br />
 
+> [!IMPORTANT]
+> PR Code Reviewer is no longer running, and this repository is archived and read-only.
+> The app reviews no pull requests; uninstalling it from your account or organisation is safe.
+> The code stays available under its licence. Thank you to everyone who used it.
+
 ## Welcome 👋🏻
 
 This repository contains the source code for PR Code Reviewer (GitHub App).
